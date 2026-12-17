@@ -4,9 +4,8 @@ It is built here, not stored, because another version of GCC may write other ins
 import shutil
 import subprocess
 import sys
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE / "build"
