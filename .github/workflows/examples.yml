@@ -1,0 +1,140 @@
+name: Examples
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Lint and tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Lint
+        run: |
+          python -m pip install --quiet ruff
+          ruff check --output-format github .
+      - name: Tests
+        run: python -m unittest -v
+      - name: Both tools start
+        run: |
+          python multivariant.py --help
+          python -m regalloc_sim --help
+
+  regalloc-sim:
+    name: "regalloc_sim: find a register numbering"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Colour a small graph made from live ranges
+        run: |
+          python -m regalloc_sim --show examples/regalloc/live_ranges.json | tee show.txt
+      - name: "Self-test: reproduce a real compiler's two colouring rounds"
+        run: |
+          python -m regalloc_sim --verify examples/regalloc/round1.txt | tee verify.txt
+          echo | tee -a verify.txt
+          python -m regalloc_sim --verify examples/regalloc/round2.txt | tee -a verify.txt
+      - name: Move one block of values at a time (mn.py)
+        run: python examples/regalloc/mn.py | tee moves.txt
+      - name: Search for a numbering that gives the original's registers
+        run: |
+          python -m regalloc_sim --search examples/regalloc/round2.txt --target examples/regalloc/target.json \
+            --require-match --json-out regalloc.json | tee search.txt
+      - name: Write the summary
+        if: always()
+        run: |
+          section() {
+            [ -f "$3" ] || return 0
+            printf '### %s\n\n%s\n\n```text\n' "$1" "$2"
+            cat "$3"
+            printf '```\n\n'
+          }
+          {
+            echo "## regalloc_sim"
+            echo
+            section "1. A small graph" "Four values with live ranges and three registers (\`live_ranges.json\`)." show.txt
+            section "2. Self-test" "The simulator must give the compiler's own order and registers, for two real dumps." verify.txt
+            section "3. A search script of your own" "\`mn.py\` moves single blocks of values. That is not enough here." moves.txt
+            section "4. The built-in search" "It renumbers all the targeted values until they get the original's registers." search.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: regalloc-results
+          path: regalloc.json
+
+  multivariant:
+    name: "multivariant: find the matching source"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install the ARM compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-arm-none-eabi > /dev/null
+      - name: Build the demo's original binary
+        run: python examples/gcc_demo/make_target.py | tee target.txt
+      - name: "Dry run: the first variant of each example"
+        run: |
+          python multivariant.py examples/gcc_demo/draft.c examples/gcc_demo/spec.py --dry-run | tee dry.txt
+          python multivariant.py examples/mwcc_j_block/vec_scale.cpp examples/mwcc_j_block/j2.py --dry-run
+      - name: Compile and score all 108 variants
+        run: |
+          python multivariant.py examples/gcc_demo/draft.c examples/gcc_demo/spec.py \
+            --config examples/gcc_demo/multivariant.toml --show 12 --diff --require-match \
+            --json-out multivariant.json --save-best best.c | tee sweep.txt
+      - name: Read the exact matches from the JSON
+        run: |
+          python - <<'PY' | tee exact.txt
+          import json
+          data = json.load(open("multivariant.json", encoding="utf-8"))
+          print(f"{len(data['exact'])} exact of {data['scored']} variants:")
+          for match in data["exact"]:
+              print("  " + ", ".join(f"{dim}: {choice}" for dim, choice in match["choices"].items()))
+          PY
+      - name: Write the summary
+        if: always()
+        run: |
+          section() {
+            [ -f "$4" ] || return 0
+            printf '### %s\n\n%s\n\n```%s\n' "$1" "$2" "$3"
+            cat "$4"
+            printf '```\n\n'
+          }
+          {
+            echo "## multivariant"
+            echo
+            section "1. The original" "Compiled from \`reference.c\`, which a real project does not have." text target.txt
+            section "2. One variant" "The whole unit with the first combination of choices (\`--dry-run\`)." c dry.txt
+            section "3. The sweep" "All variants compiled in one go and compared with the original." text sweep.txt
+            section "4. The exact matches" "Read from the \`--json-out\` file." text exact.txt
+            section "5. The matching source" "Written by \`--save-best\`." c best.c
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: multivariant-results
+          path: |
+            multivariant.json
+            best.c
