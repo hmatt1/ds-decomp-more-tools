@@ -1,0 +1,14 @@
+# Paths are relative to this file. The README explains every key.
+[compiler]
+command = ["arm-none-eabi-gcc", "-c", "-O2", "-marm", "-mcpu=arm946e-s", "-fno-ipa-icf",
+           "{includes}", "{src}", "-o", "{out}"]
+
+[disassembler]
+command = ["arm-none-eabi-objdump", "-D", "-b", "binary", "-m", "arm", "--adjust-vma={addr}", "{bin}"]
+
+[[target]]
+name = "demo"
+path = "build/target.bin"
+base = "0x02000000"
+symbols = "build/symbols.txt"
+symbol_pattern = '^(?P<addr>[0-9a-f]+) (?P<size>[0-9a-f]+) T '

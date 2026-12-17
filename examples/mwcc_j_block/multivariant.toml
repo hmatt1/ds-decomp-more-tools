@@ -1,0 +1,27 @@
+# A config for a DS game built with mwccarm, as an example. The paths are those of an imagined project: put the file
+# in your project's root and change them. The compiler and the game's binary are yours to supply.
+[compiler]
+command = ["tools/mwccarm/1.2/sp3/mwccarm.exe", "-O4,p", "-enum", "int", "-char", "signed", "-proc", "arm946e",
+           "-gccext,on", "-fp", "soft", "-inline", "on,auto", "-Cpp_exceptions", "off", "-RTTI", "off",
+           "-interworking", "-w", "off", "-msgstyle", "gcc", "{includes}", "-c", "{src}", "-o", "{out}"]
+include_flag = "-i"
+include_dirs = ["include", "src"]
+timeout = 120
+
+[disassembler]
+command = ["arm-none-eabi-objdump", "-D", "-b", "binary", "-m", "arm", "--adjust-vma={addr}", "{bin}"]
+
+[[target]]
+name = "arm9"
+path = "extract/arm9/arm9.bin"
+base = "0x02000000"
+# ds-decomp's symbols.txt, for the functions' sizes
+symbols = "config/arm9/symbols.txt"
+symbol_pattern = '^\S+ kind:function\(\w+,size=0x(?P<size>[0-9a-f]+)\) addr:0x(?P<addr>[0-9a-f]+)'
+
+[[target]]
+name = "itcm"
+path = "extract/arm9/itcm.bin"
+base = "0x01ff8000"
+symbols = "config/arm9/itcm/symbols.txt"
+symbol_pattern = '^\S+ kind:function\(\w+,size=0x(?P<size>[0-9a-f]+)\) addr:0x(?P<addr>[0-9a-f]+)'
